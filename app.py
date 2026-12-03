@@ -1,8 +1,10 @@
 import base64
+import html
 import os
 import streamlit as st
 import pandas as pd
 import database as db
+import notificaciones as notif
 
 try:
     import reportes as rep
@@ -10,9 +12,20 @@ try:
 except ImportError:
     REPORTES_DISPONIBLE = False
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CARPETA_ASSETS = os.path.join(BASE_DIR, "assets")
+CARPETA_DOCS = os.path.join(BASE_DIR, "documentos")
+logo_encontrado = None
+
+for ext in ["png", "jpg", "jpeg", "webp"]:
+    ruta = os.path.join(CARPETA_ASSETS, f"logo.{ext}")
+    if os.path.exists(ruta):
+        logo_encontrado = ruta
+        break
+
 st.set_page_config(
     page_title="Sistema de Gestión de Matrículas",
-    page_icon="🎓",
+    page_icon=logo_encontrado if logo_encontrado else None,
     layout="wide"
 )
 
@@ -34,7 +47,6 @@ HORAS_CLASE = [
 ]
 MODALIDADES = ["Virtual", "Presencial", "Híbrido"]
 
-# Avatar SVG por defecto (Default User)
 DEFAULT_AVATAR_SVG = """
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <circle cx="64" cy="64" r="64" fill="#1E293B"/>
@@ -55,7 +67,29 @@ def ir_a_modulo(nombre_modulo):
     st.session_state["modulo_activo"] = nombre_modulo
 
 
-# Estilos CSS: Modo Oscuro Institucional CENFOTEC + Portal Universitario Moderno
+@st.cache_resource
+def inicializar_bd_una_vez():
+    return db.inicializar_tablas()
+
+
+@st.dialog("Detalle del Curso")
+def mostrar_detalle_curso(curso_row):
+    st.subheader(f"{curso_row['Código']} — {curso_row['Curso']}")
+    st.caption(f"Período: {curso_row['Período']} | Modalidad: {curso_row['Modalidad']}")
+    st.markdown("---")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.write(f"**Docente:** {curso_row['Profesor']}")
+        st.write(f"**Horario:** {curso_row['Día']} {curso_row['Inicio']} - {curso_row['Fin']}")
+        st.write(f"**Créditos:** {curso_row['Créditos']}")
+    with c2:
+        nota_txt = f"{float(curso_row['Nota']):.1f}" if pd.notna(curso_row["Nota"]) else "Pendiente"
+        st.write(f"**Estado Académico:** {curso_row['Estado Académico']}")
+        st.write(f"**Calificación:** {nota_txt}")
+        st.write(f"**Estado de Pago:** {curso_row['Estado Pago']}")
+
+
+# Estilos CSS Institucionales
 st.markdown("""
     <style>
         .block-container {
@@ -78,7 +112,6 @@ st.markdown("""
             border-color: rgba(255, 255, 255, 0.25);
         }
 
-        /* Banner principal (Hero) */
         .hero-banner {
             background: linear-gradient(135deg, #0E152B 0%, #1D4ED8 55%, #0F172A 100%);
             border: 1px solid rgba(96, 165, 250, 0.35);
@@ -109,7 +142,6 @@ st.markdown("""
             font-size: 1.02rem;
         }
 
-        /* Tarjetas promocionales / informativas */
         .promo-card {
             background-color: #161F38;
             border: 1px solid #263354;
@@ -152,7 +184,102 @@ st.markdown("""
             color: #60A5FA;
         }
 
-        /* Tarjetas de métricas */
+        /* Tarjetas de Mis Cursos */
+        .course-card {
+            background-color: #161F38;
+            border: 1px solid #263354;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 0.65rem;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+        }
+        .course-banner {
+            height: 118px;
+            position: relative;
+        }
+        .course-pattern-0 {
+            background-color: #0D47A1;
+            background-image:
+                radial-gradient(circle at 20% 30%, rgba(59, 130, 246, 0.55) 0%, transparent 45%),
+                radial-gradient(circle at 80% 70%, rgba(29, 78, 216, 0.65) 0%, transparent 50%),
+                repeating-linear-gradient(60deg, rgba(255,255,255,0.06) 0px, rgba(255,255,255,0.06) 18px, transparent 18px, transparent 36px);
+        }
+        .course-pattern-1 {
+            background-color: #15438B;
+            background-image:
+                linear-gradient(90deg, rgba(96,165,250,0.16) 50%, transparent 50%),
+                linear-gradient(rgba(96,165,250,0.16) 50%, transparent 50%);
+            background-size: 28px 28px;
+        }
+        .course-pattern-2 {
+            background-color: #103A7A;
+            background-image:
+                repeating-linear-gradient(45deg, rgba(147,197,253,0.12) 0, rgba(147,197,253,0.12) 10px, transparent 10px, transparent 22px),
+                repeating-linear-gradient(-45deg, rgba(37,99,235,0.22) 0, rgba(37,99,235,0.22) 10px, transparent 10px, transparent 22px);
+        }
+        .course-badge {
+            position: absolute;
+            left: 14px;
+            bottom: 10px;
+            background-color: #1E293B;
+            color: #E2E8F0;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            padding: 4px 10px;
+            border-radius: 4px;
+            text-transform: uppercase;
+            border: 1px solid rgba(148, 163, 184, 0.3);
+        }
+        .course-body {
+            padding: 14px 16px 16px 16px;
+            min-height: 138px;
+        }
+        .course-code {
+            font-size: 0.78rem;
+            color: #94A3B8;
+            letter-spacing: 0.3px;
+            margin-bottom: 4px;
+        }
+        .course-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #FFFFFF;
+            margin-bottom: 8px;
+            line-height: 1.3;
+        }
+        .course-meta {
+            font-size: 0.84rem;
+            color: #CBD5E1;
+            margin-bottom: 4px;
+        }
+        .course-status {
+            display: inline-block;
+            margin-top: 6px;
+            font-size: 0.74rem;
+            font-weight: 600;
+            padding: 2px 9px;
+            border-radius: 999px;
+            background-color: rgba(53, 116, 212, 0.22);
+            color: #93C5FD;
+        }
+        .empty-courses-box {
+            background-color: #161F38;
+            border: 1px dashed #334155;
+            border-radius: 14px;
+            padding: 3rem 1.5rem;
+            text-align: center;
+            margin: 1.5rem 0;
+        }
+        .empty-courses-box h3 {
+            color: #FFFFFF;
+            margin-bottom: 0.4rem;
+        }
+        .empty-courses-box p {
+            color: #94A3B8;
+            margin-bottom: 0;
+        }
+
         [data-testid="stMetric"] {
             background-color: #161F38;
             border: 1px solid #263354;
@@ -170,7 +297,6 @@ st.markdown("""
             font-weight: 700 !important;
         }
 
-        /* Formularios oscuros */
         [data-testid="stForm"] {
             background-color: #161F38;
             border: 1px solid #263354;
@@ -178,7 +304,6 @@ st.markdown("""
             padding: 1.25rem;
         }
 
-        /* Botones estilo institucional */
         .stButton > button,
         [data-testid="stFormSubmitButton"] > button {
             background-color: #3574D4;
@@ -193,7 +318,6 @@ st.markdown("""
             color: #FFFFFF !important;
         }
 
-        /* Avatar circular */
         .avatar-sidebar {
             display: flex;
             align-items: center;
@@ -231,21 +355,11 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-conectado, mensaje_bd = db.inicializar_tablas()
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CARPETA_ASSETS = os.path.join(BASE_DIR, "assets")
-CARPETA_DOCS = os.path.join(BASE_DIR, "documentos")
-logo_encontrado = None
-
-for ext in ["png", "jpg", "jpeg", "webp"]:
-    ruta = os.path.join(CARPETA_ASSETS, f"logo.{ext}")
-    if os.path.exists(ruta):
-        logo_encontrado = ruta
-        break
+conectado, mensaje_bd = inicializar_bd_una_vez()
 
 if not conectado:
-    st.error("🔴 Sin conexión a PostgreSQL")
+    inicializar_bd_una_vez.clear()
+    st.error("Sin conexión a PostgreSQL")
     st.error(mensaje_bd)
     st.stop()
 
@@ -253,28 +367,30 @@ if "usuario_actual" not in st.session_state:
     st.session_state["usuario_actual"] = None
 
 
-# --- Pantalla de Login y Registro ---
+# --- Pantalla de Login, Registro y Recuperación ---
 if st.session_state["usuario_actual"] is None:
     if logo_encontrado:
-        st.sidebar.image(logo_encontrado, use_container_width=True)
-    st.sidebar.title("🎓 Gestión de Matrículas")
+        st.sidebar.image(logo_encontrado, width="stretch")
+    st.sidebar.title("Gestión de Matrículas")
     st.sidebar.markdown("---")
     st.sidebar.info("Inicie sesión o cree una cuenta para acceder al sistema.")
-    st.sidebar.success("🟢 Conectado a PostgreSQL")
+    st.sidebar.success("Conectado a PostgreSQL")
 
-    _, col_centro, _ = st.columns([1, 1.5, 1])
+    _, col_centro, _ = st.columns([1, 1.6, 1])
     with col_centro:
-        st.title("🔐 Acceso al Sistema")
+        st.title("Acceso al Sistema")
         st.write("Universidad CENFOTEC — Portal de Gestión de Matrículas")
 
-        tab_login, tab_registro = st.tabs(["Iniciar Sesión", "Crear Cuenta"])
+        tab_login, tab_registro, tab_recuperar = st.tabs([
+            "Iniciar Sesión", "Crear Cuenta", "Recuperar Contraseña"
+        ])
 
         with tab_login:
             with st.form("form_login"):
                 st.subheader("Ingrese sus credenciales")
                 user_login = st.text_input("Usuario", placeholder="ej. jchacon")
                 pass_login = st.text_input("Contraseña", type="password")
-                btn_login = st.form_submit_button("Acceder", use_container_width=True)
+                btn_login = st.form_submit_button("Acceder", width="stretch")
 
                 if btn_login:
                     if user_login.strip() and pass_login:
@@ -302,6 +418,8 @@ if st.session_state["usuario_actual"] is None:
             rol_reg = st.radio("Tipo de cuenta:", ["Estudiante", "Administrador"], horizontal=True)
             with st.form("form_registro", clear_on_submit=True):
                 st.subheader(f"Registrar cuenta de {rol_reg}")
+                reg_codigo_inv = None
+
                 if rol_reg == "Estudiante":
                     col_r1, col_r2 = st.columns(2)
                     with col_r1:
@@ -314,23 +432,32 @@ if st.session_state["usuario_actual"] is None:
                     reg_ident, reg_apellidos = None, None
                     reg_nombre = st.text_input("Nombre completo", placeholder="ej. Joshua Chacón")
                     reg_correo = st.text_input("Correo Electrónico", placeholder="ej. admin@ucenfotec.ac.cr")
+                    reg_codigo_inv = st.text_input(
+                        "Código de invitación de Administrador",
+                        placeholder="ej. ADM-7K4M-9P2X",
+                        help="Solicite un código de un solo uso a un administrador activo."
+                    )
 
                 reg_usuario = st.text_input("Nombre de usuario", placeholder="ej. mperez (sin espacios)")
                 reg_pass = st.text_input("Contraseña (mínimo 6 caracteres)", type="password")
                 reg_pass2 = st.text_input("Confirmar contraseña", type="password")
-                btn_reg = st.form_submit_button("Crear Cuenta", use_container_width=True)
+                btn_reg = st.form_submit_button("Crear Cuenta", width="stretch")
 
                 if btn_reg:
                     u_limpio = reg_usuario.strip()
                     n_limpio = reg_nombre.strip()
                     c_limpio = reg_correo.strip() if reg_correo else ""
 
-                    campos_ok = bool(n_limpio and u_limpio and reg_pass and reg_pass2)
+                    campos_ok = bool(n_limpio and u_limpio and reg_pass and reg_pass2 and c_limpio)
                     if rol_reg == "Estudiante":
-                        campos_ok = campos_ok and bool(reg_ident.strip() and reg_apellidos.strip() and c_limpio)
+                        campos_ok = campos_ok and bool(reg_ident.strip() and reg_apellidos.strip())
+                    else:
+                        campos_ok = campos_ok and bool(reg_codigo_inv and reg_codigo_inv.strip())
 
                     if not campos_ok:
-                        st.warning("Complete todos los campos para registrarse.")
+                        st.warning("Complete todos los campos obligatorios para registrarse.")
+                    elif "@" not in c_limpio:
+                        st.warning("Ingrese un correo electrónico válido.")
                     elif " " in u_limpio:
                         st.warning("El nombre de usuario no puede contener espacios.")
                     elif len(u_limpio) < 4:
@@ -347,15 +474,87 @@ if st.session_state["usuario_actual"] is None:
                             rol=rol_reg,
                             identificacion=reg_ident.strip() if reg_ident else None,
                             apellidos=reg_apellidos.strip() if reg_apellidos else None,
-                            correo=c_limpio if c_limpio else None
+                            correo=c_limpio,
+                            codigo_invitacion=reg_codigo_inv.strip() if reg_codigo_inv else None
                         )
                         if exito:
                             st.success(msg)
+                            nombre_completo_mail = f"{n_limpio} {reg_apellidos.strip()}".strip() if rol_reg == "Estudiante" else n_limpio
+                            enviado, msg_mail = notif.enviar_correo_bienvenida(
+                                c_limpio, nombre_completo_mail, u_limpio, rol_reg, ruta_logo=logo_encontrado
+                            )
+                            if enviado:
+                                st.info("Se envió un correo de bienvenida a su dirección registrada.")
+                            else:
+                                st.caption(f"Nota de correo: {msg_mail}")
                         else:
                             if "unique" in msg.lower() or "duplicate" in msg.lower():
                                 st.error("El nombre de usuario o correo ya está registrado. Intente con otro.")
                             else:
                                 st.error(msg)
+
+        with tab_recuperar:
+            st.subheader("Paso 1: Solicitar código de verificación")
+            with st.form("form_solicitar_codigo"):
+                ident_rec = st.text_input(
+                    "Usuario o correo electrónico registrado",
+                    placeholder="ej. mperez o maria@correo.com"
+                )
+                btn_enviar_cod = st.form_submit_button("Enviar código al correo", width="stretch")
+
+                if btn_enviar_cod:
+                    if not ident_rec.strip():
+                        st.warning("Ingrese su usuario o correo electrónico.")
+                    else:
+                        ok_cod, datos_rec, msg_cod = db.generar_codigo_recuperacion(ident_rec.strip())
+                        if not ok_cod:
+                            st.error(msg_cod)
+                        else:
+                            enviado, msg_mail = notif.enviar_correo_recuperacion(
+                                destinatario=datos_rec["correo"],
+                                nombre=datos_rec["nombre"],
+                                codigo=datos_rec["codigo"],
+                                minutos_validez=15,
+                                ruta_logo=logo_encontrado
+                            )
+                            if enviado:
+                                st.session_state["rec_ident_sugerido"] = ident_rec.strip()
+                                st.success(
+                                    f"Se envió un código aleatorio de 6 dígitos a {datos_rec['correo']}. "
+                                    "Tiene una validez de 15 minutos."
+                                )
+                            else:
+                                st.error(msg_mail)
+
+            st.markdown("---")
+            st.subheader("Paso 2: Ingresar código y definir nueva contraseña")
+            with st.form("form_confirmar_recuperacion", clear_on_submit=True):
+                ident_conf = st.text_input(
+                    "Usuario o correo electrónico",
+                    value=st.session_state.get("rec_ident_sugerido", ""),
+                    placeholder="ej. mperez o maria@correo.com"
+                )
+                codigo_ing = st.text_input("Código de 6 dígitos recibido por correo", max_chars=6)
+                nueva_p1 = st.text_input("Nueva contraseña (mínimo 6 caracteres)", type="password")
+                nueva_p2 = st.text_input("Confirmar nueva contraseña", type="password")
+                btn_restablecer = st.form_submit_button("Restablecer Contraseña", width="stretch")
+
+                if btn_restablecer:
+                    if not (ident_conf.strip() and codigo_ing.strip() and nueva_p1 and nueva_p2):
+                        st.warning("Complete todos los campos.")
+                    elif len(nueva_p1) < 6:
+                        st.warning("La nueva contraseña debe tener al menos 6 caracteres.")
+                    elif nueva_p1 != nueva_p2:
+                        st.error("Las contraseñas no coinciden.")
+                    else:
+                        ok_res, msg_res = db.restablecer_password_con_codigo(
+                            ident_conf.strip(), codigo_ing.strip(), nueva_p1
+                        )
+                        if ok_res:
+                            st.session_state.pop("rec_ident_sugerido", None)
+                            st.success(msg_res)
+                        else:
+                            st.error(msg_res)
 
     st.stop()
 
@@ -366,18 +565,17 @@ es_admin = usuario_actual["rol"] == "Administrador"
 mi_est_id = usuario_actual.get("estudiante_id")
 
 if logo_encontrado:
-    st.sidebar.image(logo_encontrado, use_container_width=True)
+    st.sidebar.image(logo_encontrado, width="stretch")
 else:
-    st.sidebar.warning(f"No se encontró `logo.(png/jpg)` en: {CARPETA_ASSETS}")
+    st.sidebar.warning(f"No se encontró logo.(png/jpg) en: {CARPETA_ASSETS}")
 
-# Tarjeta de perfil con avatar en barra lateral
 avatar_src = obtener_src_avatar(usuario_actual.get("foto_perfil"))
 st.sidebar.markdown(f"""
     <div class="avatar-sidebar">
         <img src="{avatar_src}" alt="Avatar"/>
         <div>
-            <div style="font-weight:700; font-size:0.95rem; color:#FFFFFF;">{usuario_actual['nombre']}</div>
-            <div style="font-size:0.78rem; color:#DBEAFE;">@{usuario_actual['usuario']} • {usuario_actual['rol']}</div>
+            <div style="font-weight:700; font-size:0.95rem; color:#FFFFFF;">{html.escape(usuario_actual['nombre'])}</div>
+            <div style="font-size:0.78rem; color:#DBEAFE;">@{html.escape(usuario_actual['usuario'])} • {html.escape(usuario_actual['rol'])}</div>
         </div>
     </div>
 """, unsafe_allow_html=True)
@@ -385,11 +583,12 @@ st.sidebar.markdown(f"""
 if es_admin:
     menu_opciones = [
         "Inicio", "Estudiantes", "Carreras", "Cursos",
-        "Matrículas", "Horario y Expediente", "Aranceles", "Becas", "Pagos", "Mi Perfil"
+        "Matrículas", "Horario y Expediente", "Aranceles",
+        "Becas", "Pagos", "Gestión de Accesos", "Mi Perfil"
     ]
 else:
     menu_opciones = [
-        "Inicio", "Carreras", "Cursos", "Matrículas",
+        "Inicio", "Mis cursos", "Carreras", "Cursos", "Matrículas",
         "Horario y Expediente", "Aranceles", "Becas", "Pagos", "Mi Perfil"
     ]
 
@@ -399,18 +598,17 @@ if "modulo_activo" not in st.session_state or st.session_state["modulo_activo"] 
 opcion = st.sidebar.radio("Navegación:", menu_opciones, key="modulo_activo")
 
 st.sidebar.markdown("---")
-st.sidebar.success("🟢 Conectado a PostgreSQL")
+st.sidebar.success("Conectado a PostgreSQL")
 
-if st.sidebar.button("🚪 Cerrar Sesión", use_container_width=True):
+if st.sidebar.button("Cerrar Sesión", width="stretch"):
     st.session_state["usuario_actual"] = None
     st.rerun()
 
 
 # ==============================================================================
-# MÓDULO: INICIO (Portal Universitario Moderno)
+# MÓDULO: INICIO
 # ==============================================================================
 if opcion == "Inicio":
-    # 1. Alertas dinámicas según estado real en BD
     if not es_admin and mi_est_id:
         pendientes, _ = db.obtener_matriculas_pendientes_estudiante(mi_est_id)
         beca_activa, _ = db.obtener_beca_aprobada_estudiante(mi_est_id)
@@ -418,48 +616,55 @@ if opcion == "Inicio":
         if pendientes:
             subtotal_pend = sum(p[4] for p in pendientes)
             st.warning(
-                f"💳 **Tienes {len(pendientes)} curso(s) pendiente(s) de pago** "
-                f"(Subtotal cursos: ₡{subtotal_pend:,.0f}). Recuerda formalizar tu pago en el módulo **Pagos**."
+                f"Tienes {len(pendientes)} curso(s) pendiente(s) de pago "
+                f"(Subtotal cursos: ₡{subtotal_pend:,.0f}). Recuerda formalizar tu pago en el módulo Pagos."
             )
         if beca_activa:
-            st.success(f"🎓 **Beca activa aprobada:** cuentas con **{beca_activa}**. Tu descuento se aplicará automáticamente al pagar.")
+            st.success(f"Beca activa aprobada: cuentas con {beca_activa}. Tu descuento se aplicará automáticamente al pagar.")
     elif es_admin:
         solicitudes_all, _ = db.obtener_solicitudes_beca()
         en_revision = [s for s in solicitudes_all if s[7] == "En Revisión"]
         if en_revision:
-            st.info(f"📋 **Aviso Administrativo:** Hay **{len(en_revision)} solicitud(es) de beca** esperando revisión del comité.")
+            st.info(f"Aviso Administrativo: Hay {len(en_revision)} solicitud(es) de beca esperando revisión del comité.")
 
-    # 2. Banner Principal (Hero)
-    primer_nombre = usuario_actual["nombre"].split()[0]
+    primer_nombre = html.escape(usuario_actual["nombre"].split()[0])
     subtitulo_hero = (
-        "Gestiona tu matrícula, consulta tus horarios vespertinos, revisa tu expediente académico y realiza tus pagos en un solo lugar."
+        "Gestiona tu matrícula, revisa tus cursos activos, consulta horarios vespertinos y controla tu expediente académico en un solo lugar."
         if not es_admin else
-        "Panel institucional de gestión académica, oferta de carreras, cursos, comité de becas y control de matrículas."
+        "Panel institucional de gestión académica, oferta de carreras, cursos, comité de becas, control de accesos y matrículas."
     )
     st.markdown(f"""
         <div class="hero-banner">
-            <span class="hero-badge">📢 MATRÍCULA ABIERTA • I CUATRIMESTRE 2027</span>
-            <h1>¡Hola, {primer_nombre}! Bienvenido al Portal Universitario</h1>
+            <span class="hero-badge">MATRÍCULA ABIERTA • I CUATRIMESTRE 2027</span>
+            <h1>Hola, {primer_nombre}. Bienvenido al Portal Universitario</h1>
             <p>{subtitulo_hero}</p>
         </div>
     """, unsafe_allow_html=True)
 
-    # 3. Accesos Rápidos Interactivos
-    st.subheader("⚡ Accesos Rápidos")
+    st.subheader("Accesos Rápidos")
     qa1, qa2, qa3, qa4 = st.columns(4)
-    with qa1:
-        st.button("📝 Matricular Cursos", use_container_width=True, on_click=ir_a_modulo, args=("Matrículas",))
-    with qa2:
-        st.button("🗓️ Ver Mi Horario", use_container_width=True, on_click=ir_a_modulo, args=("Horario y Expediente",))
-    with qa3:
-        st.button("🎓 Solicitar Beca", use_container_width=True, on_click=ir_a_modulo, args=("Becas",))
-    with qa4:
-        st.button("💳 Pagar Matrícula", use_container_width=True, on_click=ir_a_modulo, args=("Pagos",))
+    if es_admin:
+        with qa1:
+            st.button("Matricular Cursos", width="stretch", on_click=ir_a_modulo, args=("Matrículas",))
+        with qa2:
+            st.button("Horario y Expediente", width="stretch", on_click=ir_a_modulo, args=("Horario y Expediente",))
+        with qa3:
+            st.button("Gestión de Accesos", width="stretch", on_click=ir_a_modulo, args=("Gestión de Accesos",))
+        with qa4:
+            st.button("Gestión de Becas", width="stretch", on_click=ir_a_modulo, args=("Becas",))
+    else:
+        with qa1:
+            st.button("Mis cursos", width="stretch", on_click=ir_a_modulo, args=("Mis cursos",))
+        with qa2:
+            st.button("Matricular Cursos", width="stretch", on_click=ir_a_modulo, args=("Matrículas",))
+        with qa3:
+            st.button("Ver Mi Horario", width="stretch", on_click=ir_a_modulo, args=("Horario y Expediente",))
+        with qa4:
+            st.button("Solicitar Beca", width="stretch", on_click=ir_a_modulo, args=("Becas",))
 
     st.markdown("---")
 
-    # 4. Novedades y Oferta Destacada
-    st.subheader("🚀 Destacados Académicos y Novedades")
+    st.subheader("Destacados Académicos y Novedades")
     p1, p2, p3 = st.columns(3)
     with p1:
         st.markdown("""
@@ -481,18 +686,17 @@ if opcion == "Inicio":
         st.markdown("""
             <div class="promo-card">
                 <span class="promo-tag">EVENTO GRATUITO</span>
-                <h4>Feria de Empleo & Talleres Tech 2027</h4>
+                <h4>Feria de Empleo y Talleres Tech 2027</h4>
                 <p>Participa en sesiones de preparación de CV, entrevistas técnicas y charlas con reclutadores. Exclusivo para estudiantes activos con matrícula al día.</p>
             </div>
         """, unsafe_allow_html=True)
 
     st.markdown("---")
 
-    # 5. Calendario Académico + Centro de Documentos
     col_cal, col_docs = st.columns([1.2, 1])
 
     with col_cal:
-        st.subheader("📅 Fechas Clave — I Cuatrimestre 2027")
+        st.subheader("Fechas Clave — I Cuatrimestre 2027")
         df_fechas = pd.DataFrame([
             {"Hito Académico": "Matrícula Ordinaria (Web)", "Fecha": "11 al 22 de enero, 2027"},
             {"Hito Académico": "Recepción de Solicitudes de Beca", "Fecha": "Hasta el 20 de enero, 2027"},
@@ -500,17 +704,17 @@ if opcion == "Inicio":
             {"Hito Académico": "Fecha Límite de Pago Ordinario", "Fecha": "Viernes 29 de enero, 2027"},
             {"Hito Académico": "Retiro de Materias sin Penalización", "Fecha": "Hasta el 5 de febrero, 2027"},
         ])
-        st.dataframe(df_fechas, use_container_width=True, hide_index=True)
+        st.dataframe(df_fechas, width="stretch", hide_index=True)
 
     with col_docs:
-        st.subheader("📂 Centro de Documentos y Reglamentos")
+        st.subheader("Centro de Documentos y Reglamentos")
         st.caption("Descarga reglamentos oficiales, guías de matrícula y formularios.")
 
         mime_map = {
-            ".pdf": ("application/pdf", "📄"),
-            ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "📝"),
-            ".doc": ("application/msword", "📝"),
-            ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "📊"),
+            ".pdf": "application/pdf",
+            ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".doc": "application/msword",
+            ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         }
 
         archivos_encontrados = []
@@ -523,55 +727,163 @@ if opcion == "Inicio":
         if archivos_encontrados:
             for nombre_arch, ext in archivos_encontrados:
                 ruta_arch = os.path.join(CARPETA_DOCS, nombre_arch)
-                mime_type, icono = mime_map[ext]
                 with open(ruta_arch, "rb") as f:
                     st.download_button(
-                        label=f"{icono} Descargar {nombre_arch}",
+                        label=f"Descargar {nombre_arch}",
                         data=f.read(),
                         file_name=nombre_arch,
-                        mime=mime_type,
-                        use_container_width=True
+                        mime=mime_map[ext],
+                        width="stretch"
                     )
         else:
             st.info(
-                "Aún no hay documentos cargados en la carpeta `documentos/`. "
-                "Coloca ahí cualquier archivo `.pdf` o `.docx` y aparecerá aquí automáticamente para descarga."
+                "Aún no hay documentos cargados en la carpeta documentos/. "
+                "Coloca ahí cualquier archivo .pdf o .docx y aparecerá aquí automáticamente para descarga."
             )
 
     st.markdown("---")
 
-    # 6. Preguntas Frecuentes Desplegables
-    st.subheader("❓ Preguntas Frecuentes y Soporte")
-    with st.expander("💳 ¿Cómo realizo el pago de mi matrícula por SINPE Móvil?"):
+    st.subheader("Preguntas Frecuentes y Soporte")
+    with st.expander("¿Cómo realizo el pago de mi matrícula por SINPE Móvil?"):
         st.write(
-            "Una vez matriculados tus cursos, ingresa al módulo **Pagos**, verifica el monto total "
+            "Una vez matriculados tus cursos, ingresa al módulo Pagos, verifica el monto total "
             "(con tu descuento de beca aplicado si corresponde), realiza la transferencia al SINPE institucional "
             "e ingresa el número de comprobante para registrar tu pago y descargar tu boleta oficial en PDF."
         )
-    with st.expander("📚 ¿Cuántos créditos puedo matricular por cuatrimestre?"):
+    with st.expander("¿Cuántos créditos puedo matricular por cuatrimestre?"):
         st.write(
-            f"El bloque máximo permitido es de **{db.MAX_CREDITOS_PERIODO} créditos por período** "
+            f"El bloque máximo permitido es de {db.MAX_CREDITOS_PERIODO} créditos por período "
             "(equivalente a 4 cursos regulares de 4 créditos). Además, el sistema bloquea automáticamente "
             "cualquier choque de horario."
         )
-    with st.expander("🎓 ¿Cómo solicito una beca socioeconómica o de honor?"):
+    with st.expander("¿Cómo solicito una beca socioeconómica o de honor?"):
         st.write(
-            "Dirígete al módulo **Becas → Solicitar Beca**, completa la justificación y adjunta tus comprobantes digitales. "
+            "Dirígete al módulo Becas -> Solicitar Beca, completa la justificación y adjunta tus comprobantes digitales. "
             "Cuando el comité apruebe tu categoría (A, B, C, D, E o Honor), el descuento se aplicará de forma automática en tus pagos."
         )
-    with st.expander("📞 ¿Dónde contacto a Registro o Soporte Estudiantil?"):
+    with st.expander("¿Dónde contacto a Registro o Soporte Estudiantil?"):
         st.write(
-            "**Correo de Registro:** registro@ucenfotec.ac.cr  |  "
-            "**Tesorería y Pagos:** cobros@ucenfotec.ac.cr  |  "
-            "**Horario de atención:** Lunes a Viernes de 8:00 a.m. a 7:00 p.m."
+            "Correo de Registro: registro@ucenfotec.ac.cr  |  "
+            "Tesorería y Pagos: cobros@ucenfotec.ac.cr  |  "
+            "Horario de atención: Lunes a Viernes de 8:00 a.m. a 7:00 p.m."
         )
+
+
+# ==============================================================================
+# MÓDULO: MIS CURSOS (Panel de Estudiante estilo Portal Universitario)
+# ==============================================================================
+elif opcion == "Mis cursos" and not es_admin:
+    st.title("Mis cursos")
+    st.subheader("Vista general de curso")
+
+    if not mi_est_id:
+        st.warning("Tu usuario no está vinculado a un expediente de estudiante.")
+        st.stop()
+
+    expediente, err_exp = db.obtener_expediente_estudiante(mi_est_id, "Todos")
+    if err_exp:
+        st.error(err_exp)
+        st.stop()
+
+    if not expediente:
+        st.markdown("""
+            <div class="empty-courses-box">
+                <h3>Ningún curso activo</h3>
+                <p>Actualmente no tienes cursos matriculados en el sistema. Puedes inscribir tus materias desde el módulo de Matrículas.</p>
+            </div>
+        """, unsafe_allow_html=True)
+        _, col_btn, _ = st.columns([1.2, 1, 1.2])
+        with col_btn:
+            st.button("Ir a Matrículas", width="stretch", on_click=ir_a_modulo, args=("Matrículas",))
+    else:
+        df_cursos = pd.DataFrame(
+            expediente,
+            columns=[
+                "ID Mat", "Período", "Código", "Curso", "Créditos", "Día",
+                "Inicio", "Fin", "Modalidad", "Profesor", "Nota",
+                "Estado Académico", "Estado Pago"
+            ]
+        )
+        df_cursos["Inicio"] = df_cursos["Inicio"].apply(db.formatear_hora_12h)
+        df_cursos["Fin"] = df_cursos["Fin"].apply(db.formatear_hora_12h)
+
+        col_f1, col_f2, col_f3 = st.columns([1.2, 1.4, 1.2])
+        with col_f1:
+            filtro_estado = st.selectbox(
+                "Estado",
+                ["Todos", "En curso", "Aprobado", "Reprobado"]
+            )
+        with col_f2:
+            busqueda_curso = st.text_input(
+                "Buscar",
+                placeholder="Buscar por código, curso o docente"
+            )
+        with col_f3:
+            orden = st.selectbox(
+                "Ordenar por",
+                ["Nombre del curso", "Código", "Período"]
+            )
+
+        df_filtrado = df_cursos.copy()
+        if filtro_estado != "Todos":
+            df_filtrado = df_filtrado[df_filtrado["Estado Académico"] == filtro_estado]
+
+        if busqueda_curso.strip():
+            q = busqueda_curso.strip().lower()
+            df_filtrado = df_filtrado[
+                df_filtrado.apply(
+                    lambda r: q in f"{r['Código']} {r['Curso']} {r['Profesor']} {r['Período']}".lower(),
+                    axis=1
+                )
+            ]
+
+        if orden == "Nombre del curso":
+            df_filtrado = df_filtrado.sort_values(by="Curso", ascending=True)
+        elif orden == "Código":
+            df_filtrado = df_filtrado.sort_values(by="Código", ascending=True)
+        else:
+            df_filtrado = df_filtrado.sort_values(by="Período", ascending=False)
+
+        st.markdown("---")
+
+        if df_filtrado.empty:
+            st.markdown("""
+                <div class="empty-courses-box">
+                    <h3>Ningún curso activo</h3>
+                    <p>No se encontraron cursos que coincidan con el filtro o búsqueda seleccionada.</p>
+                </div>
+            """, unsafe_allow_html=True)
+        else:
+            filas = df_filtrado.to_dict("records")
+            for idx_fila in range(0, len(filas), 3):
+                cols = st.columns(3)
+                for col_idx, curso in enumerate(filas[idx_fila:idx_fila + 3]):
+                    patron_idx = (idx_fila + col_idx) % 3
+                    etiqueta_sup = f"{curso['Período']} • {curso['Modalidad']}"
+                    with cols[col_idx]:
+                        st.markdown(f"""
+                            <div class="course-card">
+                                <div class="course-banner course-pattern-{patron_idx}">
+                                    <span class="course-badge">{html.escape(etiqueta_sup)}</span>
+                                </div>
+                                <div class="course-body">
+                                    <div class="course-code">{html.escape(str(curso['Código']))}</div>
+                                    <div class="course-title">{html.escape(str(curso['Curso']))}</div>
+                                    <div class="course-meta">{html.escape(str(curso['Profesor']))}</div>
+                                    <div class="course-meta">{html.escape(str(curso['Día']))} {html.escape(str(curso['Inicio']))} - {html.escape(str(curso['Fin']))}</div>
+                                    <span class="course-status">{html.escape(str(curso['Estado Académico']))}</span>
+                                </div>
+                            </div>
+                        """, unsafe_allow_html=True)
+                        if st.button("Ver curso", key=f"ver_curso_{curso['ID Mat']}", width="stretch"):
+                            mostrar_detalle_curso(curso)
 
 
 # ==============================================================================
 # MÓDULO: ESTUDIANTES (Solo Admin)
 # ==============================================================================
 elif opcion == "Estudiantes" and es_admin:
-    st.title("👨‍🎓 Módulo de Estudiantes")
+    st.title("Módulo de Estudiantes")
     tab_lista, tab_crear, tab_editar = st.tabs(["Consultar y Exportar", "Registrar Nuevo", "Editar / Eliminar"])
 
     with tab_lista:
@@ -580,7 +892,7 @@ elif opcion == "Estudiantes" and es_admin:
             st.error(error)
         elif datos:
             df = pd.DataFrame(datos, columns=["ID", "Identificación", "Nombre", "Apellidos", "Correo"])
-            busqueda = st.text_input("🔍 Buscar estudiante por cédula, nombre o correo:")
+            busqueda = st.text_input("Buscar estudiante por cédula, nombre o correo:")
             if busqueda:
                 filtro = df.apply(
                     lambda row: busqueda.lower() in f"{row['Identificación']} {row['Nombre']} {row['Apellidos']} {row['Correo']}".lower(),
@@ -590,14 +902,26 @@ elif opcion == "Estudiantes" and es_admin:
             else:
                 df_mostrar = df
 
-            st.dataframe(df_mostrar, use_container_width=True, hide_index=True)
+            st.dataframe(df_mostrar, width="stretch", hide_index=True)
 
             if not df_mostrar.empty and REPORTES_DISPONIBLE:
                 col_exp1, col_exp2, _ = st.columns([1, 1, 3])
                 with col_exp1:
-                    st.download_button("📥 Exportar Excel", data=rep.generar_excel(df_mostrar), file_name="Estudiantes.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+                    st.download_button(
+                        "Exportar Excel",
+                        data=rep.generar_excel(df_mostrar),
+                        file_name="Estudiantes.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        width="stretch"
+                    )
                 with col_exp2:
-                    st.download_button("📄 Exportar PDF", data=rep.generar_pdf_tabla("Listado de Estudiantes", df_mostrar), file_name="Estudiantes.pdf", mime="application/pdf", use_container_width=True)
+                    st.download_button(
+                        "Exportar PDF",
+                        data=rep.generar_pdf_tabla("Listado de Estudiantes", df_mostrar),
+                        file_name="Estudiantes.pdf",
+                        mime="application/pdf",
+                        width="stretch"
+                    )
         else:
             st.info("No hay estudiantes registrados todavía.")
 
@@ -657,7 +981,7 @@ elif opcion == "Estudiantes" and es_admin:
                         st.warning("Complete todos los campos.")
 
             st.markdown("---")
-            if st.button("🗑️ Eliminar Estudiante Seleccionado", type="primary"):
+            if st.button("Eliminar Estudiante Seleccionado", type="primary"):
                 exito, msg = db.eliminar_estudiante(est[0])
                 if exito:
                     st.success(msg)
@@ -667,10 +991,10 @@ elif opcion == "Estudiantes" and es_admin:
 
 
 # ==============================================================================
-# MÓDULO: CARRERAS (Solo lectura para Estudiante, CRUD completo para Admin)
+# MÓDULO: CARRERAS
 # ==============================================================================
 elif opcion == "Carreras":
-    st.title("🏛️ Oferta de Carreras Universitarias")
+    st.title("Oferta de Carreras Universitarias")
     if es_admin:
         tab_lista, tab_crear, tab_editar = st.tabs(["Consultar y Exportar", "Crear Nueva", "Editar / Eliminar"])
     else:
@@ -684,18 +1008,30 @@ elif opcion == "Carreras":
             st.error(error)
         elif datos:
             df = pd.DataFrame(datos, columns=["ID", "Código", "Nombre de la Carrera", "Duración", "Arancel (₡)"])
-            busqueda = st.text_input("🔍 Buscar carrera por código o nombre:")
+            busqueda = st.text_input("Buscar carrera por código o nombre:")
             df_mostrar = df[df.apply(lambda r: busqueda.lower() in f"{r['Código']} {r['Nombre de la Carrera']}".lower(), axis=1)].copy() if busqueda else df.copy()
             df_vista = df_mostrar.copy()
             df_vista["Arancel (₡)"] = df_vista["Arancel (₡)"].apply(lambda x: f"₡{x:,.0f}")
-            st.dataframe(df_vista[["Código", "Nombre de la Carrera", "Duración", "Arancel (₡)"]], use_container_width=True, hide_index=True)
+            st.dataframe(df_vista[["Código", "Nombre de la Carrera", "Duración", "Arancel (₡)"]], width="stretch", hide_index=True)
 
             if es_admin and not df_mostrar.empty and REPORTES_DISPONIBLE:
                 col_exp1, col_exp2, _ = st.columns([1, 1, 3])
                 with col_exp1:
-                    st.download_button("📥 Exportar Excel", data=rep.generar_excel(df_mostrar), file_name="Ofertas academicas.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+                    st.download_button(
+                        "Exportar Excel",
+                        data=rep.generar_excel(df_mostrar),
+                        file_name="Ofertas_academicas.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        width="stretch"
+                    )
                 with col_exp2:
-                    st.download_button("📄 Exportar PDF", data=rep.generar_pdf_tabla("Oferta de Carreras", df_mostrar), file_name="Ofertas academicas.pdf", mime="application/pdf", use_container_width=True)
+                    st.download_button(
+                        "Exportar PDF",
+                        data=rep.generar_pdf_tabla("Oferta de Carreras", df_mostrar),
+                        file_name="Ofertas_academicas.pdf",
+                        mime="application/pdf",
+                        width="stretch"
+                    )
         else:
             st.info("No hay carreras registradas todavía.")
 
@@ -753,7 +1089,7 @@ elif opcion == "Carreras":
                             st.error(msg)
 
                 st.markdown("---")
-                if st.button("🗑️ Eliminar Carrera Seleccionada", type="primary"):
+                if st.button("Eliminar Carrera Seleccionada", type="primary"):
                     exito, msg = db.eliminar_carrera(car[0])
                     if exito:
                         st.success(msg)
@@ -763,10 +1099,10 @@ elif opcion == "Carreras":
 
 
 # ==============================================================================
-# MÓDULO: CURSOS (Horarios en 12h a.m./p.m., solo lectura para Estudiante)
+# MÓDULO: CURSOS
 # ==============================================================================
 elif opcion == "Cursos":
-    st.title("📚 Oferta de Cursos y Horarios")
+    st.title("Oferta de Cursos y Horarios")
     if es_admin:
         tab_lista, tab_crear, tab_editar = st.tabs(["Consultar y Exportar", "Crear Nuevo", "Editar / Eliminar"])
     else:
@@ -786,7 +1122,7 @@ elif opcion == "Cursos":
             df["Inicio"] = df["Inicio"].apply(db.formatear_hora_12h)
             df["Fin"] = df["Fin"].apply(db.formatear_hora_12h)
 
-            busqueda = st.text_input("🔍 Buscar curso por código, nombre, día o profesor:")
+            busqueda = st.text_input("Buscar curso por código, nombre, día o profesor:")
             if busqueda:
                 filtro = df.apply(
                     lambda r: busqueda.lower() in f"{r['Código']} {r['Curso']} {r['Día']} {r['Modalidad']} {r['Profesor']}".lower(),
@@ -801,16 +1137,28 @@ elif opcion == "Cursos":
             df_vista["Arancel (₡)"] = df_vista["Arancel (₡)"].apply(lambda x: f"₡{x:,.0f}")
             st.dataframe(
                 df_vista[["Código", "Curso", "Créditos", "Horario", "Modalidad", "Profesor", "Disponibles", "Arancel (₡)"]],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
             if es_admin and not df_mostrar.empty and REPORTES_DISPONIBLE:
                 col_exp1, col_exp2, _ = st.columns([1, 1, 3])
                 with col_exp1:
-                    st.download_button("📥 Exportar Excel", data=rep.generar_excel(df_mostrar), file_name="Cursos.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+                    st.download_button(
+                        "Exportar Excel",
+                        data=rep.generar_excel(df_mostrar),
+                        file_name="Cursos.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        width="stretch"
+                    )
                 with col_exp2:
-                    st.download_button("📄 Exportar PDF", data=rep.generar_pdf_tabla("Oferta de Cursos", df_mostrar), file_name="Cursos.pdf", mime="application/pdf", use_container_width=True)
+                    st.download_button(
+                        "Exportar PDF",
+                        data=rep.generar_pdf_tabla("Oferta de Cursos", df_mostrar),
+                        file_name="Cursos.pdf",
+                        mime="application/pdf",
+                        width="stretch"
+                    )
         else:
             st.info("No hay cursos registrados todavía.")
 
@@ -921,7 +1269,7 @@ elif opcion == "Cursos":
                             st.warning("Complete el código y el nombre.")
 
                 st.markdown("---")
-                if st.button("🗑️ Eliminar Curso Seleccionado", type="primary"):
+                if st.button("Eliminar Curso Seleccionado", type="primary"):
                     exito, msg = db.eliminar_curso(cur[0])
                     if exito:
                         st.success(msg)
@@ -934,8 +1282,8 @@ elif opcion == "Cursos":
 # MÓDULO: MATRÍCULAS
 # ==============================================================================
 elif opcion == "Matrículas":
-    st.title("📝 Módulo de Matrícula")
-    st.caption(f"Reglas vigentes: Máximo **{db.MAX_CREDITOS_PERIODO} créditos** por cuatrimestre | Detección automática de choques de horario (formato 12h).")
+    st.title("Módulo de Matrícula")
+    st.caption(f"Reglas vigentes: Máximo {db.MAX_CREDITOS_PERIODO} créditos por cuatrimestre | Detección automática de choques de horario (formato 12h).")
     tab_nueva, tab_historial, tab_anular = st.tabs(["Nueva Matrícula", "Historial", "Anular Matrícula"])
 
     with tab_nueva:
@@ -965,17 +1313,37 @@ elif opcion == "Matrículas":
                     est_seleccionado = st.selectbox("Estudiante", list(opciones_est.keys()))
                     id_est = opciones_est[est_seleccionado]
                 else:
-                    st.info(f"Matriculando como: **{usuario_actual['nombre']}**")
+                    st.info(f"Matriculando como: {usuario_actual['nombre']}")
                     id_est = mi_est_id
 
                 cur_seleccionado = st.selectbox("Curso y Horario", list(opciones_cur.keys()))
 
-                if st.form_submit_button("Registrar Matrícula", use_container_width=True):
+                if st.form_submit_button("Registrar Matrícula", width="stretch"):
                     id_cur = opciones_cur[cur_seleccionado]
                     exito, msg = db.registrar_matricula(id_est, id_cur, periodo_sel)
                     if exito:
                         st.success(msg)
-                        st.info("Puede procesar el cobro en el módulo **Pagos**.")
+                        datos_mail, _ = db.obtener_datos_confirmacion_matricula(id_est, id_cur)
+                        if datos_mail and datos_mail[0]:
+                            correo_est, nom_est, cod_c, nom_c, dia_c, ini_c, fin_c, mod_c, prof_c, cred_c = datos_mail
+                            horario_str = f"{dia_c} {db.formatear_hora_12h(ini_c)} - {db.formatear_hora_12h(fin_c)}"
+                            enviado, msg_mail = notif.enviar_correo_confirmacion_matricula(
+                                destinatario=correo_est,
+                                nombre_estudiante=nom_est,
+                                codigo_curso=cod_c,
+                                nombre_curso=nom_c,
+                                periodo=periodo_sel,
+                                horario=horario_str,
+                                modalidad=mod_c,
+                                profesor=prof_c,
+                                creditos=cred_c,
+                                ruta_logo=logo_encontrado
+                            )
+                            if enviado:
+                                st.info(f"Se envió un correo de confirmación de matrícula a {correo_est}.")
+                            else:
+                                st.caption(f"Nota de correo: {msg_mail}")
+                        st.info("Puede procesar el cobro en el módulo Pagos.")
                     else:
                         st.error(msg)
 
@@ -988,7 +1356,7 @@ elif opcion == "Matrículas":
                 datos,
                 columns=["ID", "Identificación", "Estudiante", "Código", "Curso", "Créditos", "Período", "Arancel (₡)", "Estado Pago", "Fecha"]
             )
-            busqueda = st.text_input("🔍 Buscar matrícula por estudiante, curso, período o estado:")
+            busqueda = st.text_input("Buscar matrícula por estudiante, curso, período o estado:")
             if busqueda:
                 filtro = df.apply(
                     lambda r: busqueda.lower() in f"{r['Identificación']} {r['Estudiante']} {r['Código']} {r['Curso']} {r['Período']} {r['Estado Pago']}".lower(),
@@ -1000,14 +1368,26 @@ elif opcion == "Matrículas":
 
             df_vista = df_mostrar.copy()
             df_vista["Arancel (₡)"] = df_vista["Arancel (₡)"].apply(lambda x: f"₡{x:,.0f}")
-            st.dataframe(df_vista, use_container_width=True, hide_index=True)
+            st.dataframe(df_vista, width="stretch", hide_index=True)
 
             if es_admin and not df_mostrar.empty and REPORTES_DISPONIBLE:
                 col_exp1, col_exp2, _ = st.columns([1, 1, 3])
                 with col_exp1:
-                    st.download_button("📥 Exportar Excel", data=rep.generar_excel(df_mostrar), file_name="Matriculas.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+                    st.download_button(
+                        "Exportar Excel",
+                        data=rep.generar_excel(df_mostrar),
+                        file_name="Matriculas.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        width="stretch"
+                    )
                 with col_exp2:
-                    st.download_button("📄 Exportar PDF", data=rep.generar_pdf_tabla("Historial de Matrículas", df_mostrar), file_name="Matriculas.pdf", mime="application/pdf", use_container_width=True)
+                    st.download_button(
+                        "Exportar PDF",
+                        data=rep.generar_pdf_tabla("Historial de Matrículas", df_mostrar),
+                        file_name="Matriculas.pdf",
+                        mime="application/pdf",
+                        width="stretch"
+                    )
         else:
             st.info("Aún no se han registrado matrículas.")
 
@@ -1017,13 +1397,13 @@ elif opcion == "Matrículas":
             st.info("No hay matrículas registradas para anular.")
         else:
             opciones = {
-                f"#{m[0]} | {m[2]} → {m[3]} - {m[4]} ({m[6]} | {m[8]})": m[0]
+                f"#{m[0]} | {m[2]} -> {m[3]} - {m[4]} ({m[6]} | {m[8]})": m[0]
                 for m in datos
             }
             sel = st.selectbox("Seleccione la matrícula que desea anular:", list(opciones.keys()))
             st.warning("Al anular esta matrícula se liberará automáticamente 1 cupo en el curso correspondiente.")
 
-            if st.button("❌ Confirmar Anulación de Matrícula", type="primary"):
+            if st.button("Confirmar Anulación de Matrícula", type="primary"):
                 exito, msg = db.eliminar_matricula(opciones[sel])
                 if exito:
                     st.success(msg)
@@ -1036,7 +1416,7 @@ elif opcion == "Matrículas":
 # MÓDULO: HORARIO Y EXPEDIENTE ACADÉMICO
 # ==============================================================================
 elif opcion == "Horario y Expediente":
-    st.title("🗓️ Horario Semanal y Expediente Académico")
+    st.title("Horario Semanal y Expediente Académico")
 
     if es_admin:
         estudiantes, _ = db.obtener_estudiantes()
@@ -1083,18 +1463,18 @@ elif opcion == "Horario y Expediente":
         c4.metric("Promedio Ponderado", f"{prom_ponderado:.1f}" if prom_ponderado is not None else "Sin notas")
 
         if prom_ponderado is not None and prom_ponderado >= 90 and creditos_aprobados >= 12:
-            st.success("🏆 **Elegible para Beca Estudiante de Honor:** Cumple con promedio ponderado ≥ 90 y ≥ 12 créditos aprobados.")
+            st.success("Elegible para Beca Estudiante de Honor: Cumple con promedio ponderado >= 90 y >= 12 créditos aprobados.")
 
-        tab_hor, tab_notas = st.tabs(["📅 Horario Semanal", "🎓 Expediente y Calificaciones"])
+        tab_hor, tab_notas = st.tabs(["Horario Semanal", "Expediente y Calificaciones"])
 
         with tab_hor:
             df_hor = df_exp[["Período", "Día", "Inicio", "Fin", "Código", "Curso", "Modalidad", "Profesor"]].copy()
-            st.dataframe(df_hor, use_container_width=True, hide_index=True)
+            st.dataframe(df_hor, width="stretch", hide_index=True)
 
         with tab_notas:
             df_n = df_exp[["Período", "Código", "Curso", "Créditos", "Nota", "Estado Académico", "Estado Pago"]].copy()
             df_n["Nota"] = df_n["Nota"].apply(lambda x: f"{float(x):.1f}" if pd.notna(x) else "Pendiente")
-            st.dataframe(df_n, use_container_width=True, hide_index=True)
+            st.dataframe(df_n, width="stretch", hide_index=True)
 
             if es_admin:
                 st.markdown("---")
@@ -1110,7 +1490,7 @@ elif opcion == "Horario y Expediente":
                     with col_n2:
                         nueva_nota = st.number_input("Nota final (0 - 100)", min_value=0.0, max_value=100.0, value=85.0, step=0.5)
 
-                    if st.form_submit_button("💾 Guardar Calificación"):
+                    if st.form_submit_button("Guardar Calificación"):
                         exito, msg = db.actualizar_nota_matricula(opciones_mat[mat_cal_sel], float(nueva_nota))
                         if exito:
                             st.success(msg)
@@ -1123,7 +1503,7 @@ elif opcion == "Horario y Expediente":
 # MÓDULO: ARANCELES
 # ==============================================================================
 elif opcion == "Aranceles":
-    st.title("💰 Tarifario de Aranceles Cuatrimestrales")
+    st.title("Tarifario de Aranceles Cuatrimestrales")
     st.write("Referencia de aranceles vigentes para cursos técnicos, carreras universitarias y matrícula base.")
 
     col1, col2, col3 = st.columns(3)
@@ -1140,7 +1520,7 @@ elif opcion == "Aranceles":
         {"Concepto": "Fondo solidario", "Monto": "₡530"},
         {"Concepto": "TOTAL MATRÍCULA BASE", "Monto": "₡17,293"},
     ])
-    st.dataframe(df_base, use_container_width=True, hide_index=True)
+    st.dataframe(df_base, width="stretch", hide_index=True)
 
     st.markdown("---")
     col_t1, col_t2 = st.columns(2)
@@ -1150,33 +1530,33 @@ elif opcion == "Aranceles":
         if cursos:
             df_c = pd.DataFrame(cursos, columns=["ID", "Código", "Curso", "Créditos", "Cupo", "Mat.", "Disp.", "Arancel", "Día", "Ini", "Fin", "Mod", "Prof"])
             df_c["Arancel"] = df_c["Arancel"].apply(lambda x: f"₡{x:,.0f}")
-            st.dataframe(df_c[["Código", "Curso", "Créditos", "Arancel"]], use_container_width=True, hide_index=True)
+            st.dataframe(df_c[["Código", "Curso", "Créditos", "Arancel"]], width="stretch", hide_index=True)
     with col_t2:
         st.subheader("Aranceles por Carrera (Bachillerato)")
         carreras, _ = db.obtener_carreras()
         if carreras:
             df_car = pd.DataFrame(carreras, columns=["ID", "Código", "Carrera", "Duración", "Arancel"])
             df_car["Arancel"] = df_car["Arancel"].apply(lambda x: f"₡{x:,.0f}")
-            st.dataframe(df_car[["Código", "Carrera", "Arancel"]], use_container_width=True, hide_index=True)
+            st.dataframe(df_car[["Código", "Carrera", "Arancel"]], width="stretch", hide_index=True)
 
 
 # ==============================================================================
 # MÓDULO: BECAS
 # ==============================================================================
 elif opcion == "Becas":
-    st.title("🎓 Programa de Becas Estudiantiles")
+    st.title("Programa de Becas Estudiantiles")
     if es_admin:
         tab_info, tab_solicitar, tab_gestion = st.tabs([
-            "📘 Información General", "📝 Solicitar Beca", "✅ Gestión de Solicitudes"
+            "Información General", "Solicitar Beca", "Gestión de Solicitudes"
         ])
     else:
         tab_info, tab_solicitar, tab_gestion = st.tabs([
-            "📘 Información General", "📝 Solicitar Beca", "📋 Mis Solicitudes"
+            "Información General", "Solicitar Beca", "Mis Solicitudes"
         ])
 
     with tab_info:
         st.write(
-            "La institución ofrece **becas socioeconómicas, de participación estudiantil y de estudiante de honor** "
+            "La institución ofrece becas socioeconómicas, de participación estudiantil y de estudiante de honor "
             "para personas de nuevo ingreso y estudiantes regulares."
         )
 
@@ -1214,7 +1594,7 @@ elif opcion == "Becas":
             {"Categoría": "Beca B", "Exoneración Cursos": "100%", "Matrícula Base": "₡17,293", "Ejemplo Curso Técnico": "₡0", "Ejemplo Carrera": "₡0"},
             {"Categoría": "Beca A", "Exoneración Cursos": "100%", "Matrícula Base": "₡0 (Exonerada)", "Ejemplo Curso Técnico": "₡0", "Ejemplo Carrera": "₡0"},
         ])
-        st.dataframe(df_cat_becas, use_container_width=True, hide_index=True)
+        st.dataframe(df_cat_becas, width="stretch", hide_index=True)
 
     with tab_solicitar:
         if es_admin:
@@ -1235,7 +1615,7 @@ elif opcion == "Becas":
                     est_sel = st.selectbox("Estudiante solicitante", list(opciones_est.keys()))
                     id_est_sol = opciones_est[est_sel]
                 else:
-                    st.info(f"Solicitante: **{usuario_actual['nombre']}**")
+                    st.info(f"Solicitante: {usuario_actual['nombre']}")
                     id_est_sol = mi_est_id
 
                 tipo_beca_sol = st.selectbox(
@@ -1251,7 +1631,7 @@ elif opcion == "Becas":
                     type=["pdf", "png", "jpg", "jpeg", "docx"]
                 )
 
-                if st.form_submit_button("📤 Enviar Solicitud de Beca", use_container_width=True):
+                if st.form_submit_button("Enviar Solicitud de Beca", width="stretch"):
                     if motivo.strip():
                         nombre_doc = archivo_adj.name if archivo_adj is not None else "No adjuntado"
                         exito, msg = db.registrar_solicitud_beca(id_est_sol, tipo_beca_sol, motivo.strip(), nombre_doc)
@@ -1273,7 +1653,7 @@ elif opcion == "Becas":
                 solicitudes,
                 columns=["ID", "Identificación", "Estudiante", "Tipo Solicitado", "Motivo", "Documento", "Categoría Asignada", "Estado", "Fecha"]
             )
-            st.dataframe(df_sol, use_container_width=True, hide_index=True)
+            st.dataframe(df_sol, width="stretch", hide_index=True)
 
             if es_admin:
                 st.markdown("---")
@@ -1293,7 +1673,7 @@ elif opcion == "Becas":
                         categorias_aprobables = [k for k in REGLAS_BECAS.keys() if k != "Sin Beca"]
                         categoria_asig = st.selectbox("Categoría asignada (si se aprueba)", categorias_aprobables)
 
-                    if st.form_submit_button("💾 Guardar Resolución", use_container_width=True):
+                    if st.form_submit_button("Guardar Resolución", width="stretch"):
                         exito, msg = db.resolver_solicitud_beca(datos_sol[0], nuevo_estado, categoria_asig)
                         if exito:
                             st.success(msg)
@@ -1303,18 +1683,18 @@ elif opcion == "Becas":
 
 
 # ==============================================================================
-# MÓDULO: PAGOS (Con Comprobante Oficial en PDF)
+# MÓDULO: PAGOS
 # ==============================================================================
 elif opcion == "Pagos":
-    st.title("💳 Módulo de Pagos")
-    tab_cobro, tab_historial = st.tabs(["💳 Registrar Pago", "📜 Historial y Comprobantes PDF"])
+    st.title("Módulo de Pagos")
+    tab_cobro, tab_historial = st.tabs(["Registrar Pago", "Historial y Comprobantes PDF"])
 
     with tab_cobro:
         pendientes_est, err_p = db.obtener_estudiantes_con_pendientes(None if es_admin else mi_est_id)
         if err_p:
             st.error(err_p)
         elif not pendientes_est:
-            st.success("🎉 No hay matrículas pendientes de pago en este momento.")
+            st.success("No hay matrículas pendientes de pago en este momento.")
         else:
             opciones_est = {f"{e[1]} - {e[2]} {e[3]}": e[0] for e in pendientes_est}
             est_sel = st.selectbox("Estudiante a cobrar:", list(opciones_est.keys()))
@@ -1326,10 +1706,10 @@ elif opcion == "Pagos":
 
             if beca_aprobada and beca_aprobada in REGLAS_BECAS:
                 categoria_aplicada = beca_aprobada
-                st.success(f"🎓 **Beca aprobada detectada automáticamente:** {categoria_aplicada}")
+                st.success(f"Beca aprobada detectada automáticamente: {categoria_aplicada}")
             else:
                 categoria_aplicada = "Sin Beca"
-                st.info("ℹ️ Este estudiante no cuenta con una beca aprobada activa. Se aplicará tarifa regular.")
+                st.info("Este estudiante no cuenta con una beca aprobada activa. Se aplicará tarifa regular.")
 
             mat_pendientes, err_mp = db.obtener_matriculas_pendientes_estudiante(id_est)
             if err_mp:
@@ -1341,13 +1721,13 @@ elif opcion == "Pagos":
                 df_pend_vista = df_pend.copy()
                 df_pend_vista["Arancel"] = df_pend_vista["Arancel"].apply(lambda x: f"₡{x:,.0f}")
                 st.subheader("Cursos pendientes de pago")
-                st.dataframe(df_pend_vista, use_container_width=True, hide_index=True)
+                st.dataframe(df_pend_vista, width="stretch", hide_index=True)
 
                 porcentaje_desc, exonera_base = REGLAS_BECAS[categoria_aplicada]
                 descuento_cursos = int(round(subtotal_cursos * porcentaje_desc))
 
                 if exonera_base:
-                    st.info("✅ **Exoneración total (Beca A):** El arancel de matrícula cuatrimestral base queda en ₡0.")
+                    st.info("Exoneración total (Beca A): El arancel de matrícula cuatrimestral base queda en ₡0.")
                     monto_base = 0
                 else:
                     incluir_matricula_base = st.checkbox(
@@ -1376,14 +1756,14 @@ elif opcion == "Pagos":
                     with col_f2:
                         referencia = st.text_input("Número de Referencia / Comprobante", placeholder="ej. SINPE-88412 o BECA-A")
 
-                    if st.form_submit_button("✅ Registrar Pago", use_container_width=True):
+                    if st.form_submit_button("Registrar Pago", width="stretch"):
                         exito, msg = db.registrar_pago(
                             id_est, categoria_aplicada, subtotal_cursos, descuento_cursos,
                             monto_base, metodo, referencia.strip() if referencia.strip() else "N/A"
                         )
                         if exito:
                             st.success(msg)
-                            st.info("Puedes descargar tu **Comprobante Oficial en PDF** en la pestaña *Historial y Comprobantes PDF*.")
+                            st.info("Puedes descargar tu Comprobante Oficial en PDF en la pestaña Historial y Comprobantes PDF.")
                             st.rerun()
                         else:
                             st.error(msg)
@@ -1402,7 +1782,7 @@ elif opcion == "Pagos":
                 ]
             )
             df_tabla = df_pagos.drop(columns=["Est_ID"])
-            busqueda = st.text_input("🔍 Buscar pago por estudiante, beca, método o referencia:")
+            busqueda = st.text_input("Buscar pago por estudiante, beca, método o referencia:")
             if busqueda:
                 filtro = df_tabla.apply(
                     lambda r: busqueda.lower() in f"{r['Identificación']} {r['Estudiante']} {r['Beca']} {r['Método']} {r['Referencia']}".lower(),
@@ -1415,12 +1795,11 @@ elif opcion == "Pagos":
             df_vista = df_mostrar.copy()
             for col_dinero in ["Cursos (₡)", "Descuento (₡)", "Matrícula Base (₡)", "Total Pagado (₡)"]:
                 df_vista[col_dinero] = df_vista[col_dinero].apply(lambda x: f"₡{x:,.0f}")
-            st.dataframe(df_vista, use_container_width=True, hide_index=True)
+            st.dataframe(df_vista, width="stretch", hide_index=True)
 
-            # Descarga de Comprobante Oficial de Matrícula y Pago (PDF)
             if REPORTES_DISPONIBLE:
                 st.markdown("---")
-                st.subheader("🧾 Descargar Comprobante Oficial de Matrícula y Pago (PDF)")
+                st.subheader("Descargar Comprobante Oficial de Matrícula y Pago (PDF)")
                 opciones_comp = {
                     f"Comprobante #{p[0]:05d} | {p[3]} ({p[2]}) — ₡{p[8]:,.0f} [{p[11]}]": p
                     for p in pagos
@@ -1431,29 +1810,94 @@ elif opcion == "Pagos":
                 pdf_boleta = rep.generar_comprobante_pago_pdf(pago_elegido, cursos_comp, logo_encontrado)
 
                 st.download_button(
-                    label=f"📄 Descargar Comprobante #{pago_elegido[0]:05d} (PDF)",
+                    label=f"Descargar Comprobante #{pago_elegido[0]:05d} (PDF)",
                     data=pdf_boleta,
                     file_name=f"Comprobante_Pago_{pago_elegido[0]:05d}.pdf",
                     mime="application/pdf",
-                    use_container_width=True
+                    width="stretch"
                 )
 
                 if es_admin and not df_mostrar.empty:
                     st.markdown("---")
                     col_exp1, col_exp2, _ = st.columns([1, 1, 3])
                     with col_exp1:
-                        st.download_button("📥 Exportar Tabla Excel", data=rep.generar_excel(df_mostrar), file_name="Pagos.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+                        st.download_button(
+                            "Exportar Tabla Excel",
+                            data=rep.generar_excel(df_mostrar),
+                            file_name="Pagos.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            width="stretch"
+                        )
                     with col_exp2:
-                        st.download_button("📄 Exportar Tabla PDF", data=rep.generar_pdf_tabla("Historial de Pagos", df_mostrar), file_name="Pagos.pdf", mime="application/pdf", use_container_width=True)
+                        st.download_button(
+                            "Exportar Tabla PDF",
+                            data=rep.generar_pdf_tabla("Historial de Pagos", df_mostrar),
+                            file_name="Pagos.pdf",
+                            mime="application/pdf",
+                            width="stretch"
+                        )
         else:
             st.info("Aún no se han registrado pagos.")
 
 
 # ==============================================================================
-# MÓDULO: MI PERFIL (Foto de perfil con Default User + Correo + Contraseña)
+# MÓDULO: GESTIÓN DE ACCESOS (Solo Admin — Códigos de Invitación)
+# ==============================================================================
+elif opcion == "Gestión de Accesos" and es_admin:
+    st.title("Gestión de Accesos Administrativos")
+    st.write(
+        "Genere códigos aleatorios de un solo uso para autorizar el registro de nuevas cuentas de Administrador. "
+        "Cada código queda invalidado automáticamente en cuanto se utiliza."
+    )
+
+    col_gen1, col_gen2 = st.columns([1, 2])
+    with col_gen1:
+        if st.button("Generar nuevo código de invitación", width="stretch"):
+            nuevo_cod, msg_cod = db.generar_codigo_invitacion(usuario_actual["id"])
+            if nuevo_cod:
+                st.session_state["ultimo_codigo_generado"] = nuevo_cod
+                st.success(msg_cod)
+            else:
+                st.error(msg_cod)
+
+    if st.session_state.get("ultimo_codigo_generado"):
+        st.info("Código generado (compártalo únicamente con la persona autorizada):")
+        st.code(st.session_state["ultimo_codigo_generado"], language=None)
+
+    st.markdown("---")
+    st.subheader("Historial de Códigos de Invitación")
+    codigos, err_cod = db.obtener_codigos_invitacion()
+    if err_cod:
+        st.error(err_cod)
+    elif not codigos:
+        st.info("Aún no se han generado códigos de invitación.")
+    else:
+        df_cod = pd.DataFrame(
+            codigos,
+            columns=["ID", "Código", "Creado por", "Estado", "Usado por", "Fecha de Creación", "Fecha de Uso"]
+        )
+        st.dataframe(df_cod, width="stretch", hide_index=True)
+
+        disponibles = [c for c in codigos if c[3] == "Disponible"]
+        if disponibles:
+            st.markdown("---")
+            st.subheader("Revocar Código Disponible")
+            opciones_rev = {f"#{c[0]} | {c[1]} (Creado: {c[5]})": c[0] for c in disponibles}
+            sel_rev = st.selectbox("Seleccione un código disponible para revocar:", list(opciones_rev.keys()))
+            if st.button("Revocar Código Seleccionado", type="primary"):
+                ok_rev, msg_rev = db.revocar_codigo_invitacion(opciones_rev[sel_rev])
+                if ok_rev:
+                    st.success(msg_rev)
+                    st.rerun()
+                else:
+                    st.error(msg_rev)
+
+
+# ==============================================================================
+# MÓDULO: MI PERFIL
 # ==============================================================================
 elif opcion == "Mi Perfil":
-    st.title("👤 Mi Perfil")
+    st.title("Mi Perfil")
     st.write("Administra tu foto de perfil, correo electrónico y contraseña de acceso.")
 
     col_izq, col_der = st.columns([1, 1.6])
@@ -1463,21 +1907,21 @@ elif opcion == "Mi Perfil":
         st.markdown(f"""
             <div class="avatar-perfil-box">
                 <img src="{avatar_actual}" alt="Foto de Perfil"/>
-                <h3 style="margin:0; color:#FFFFFF;">{usuario_actual['nombre']}</h3>
-                <p style="margin:4px 0 0 0; color:#93C5FD;">@{usuario_actual['usuario']} • {usuario_actual['rol']}</p>
-                <p style="margin:6px 0 0 0; color:#CBD5E1; font-size:0.88rem;">{usuario_actual.get('correo') or 'Sin correo registrado'}</p>
+                <h3 style="margin:0; color:#FFFFFF;">{html.escape(usuario_actual['nombre'])}</h3>
+                <p style="margin:4px 0 0 0; color:#93C5FD;">@{html.escape(usuario_actual['usuario'])} • {html.escape(usuario_actual['rol'])}</p>
+                <p style="margin:6px 0 0 0; color:#CBD5E1; font-size:0.88rem;">{html.escape(usuario_actual.get('correo') or 'Sin correo registrado')}</p>
             </div>
         """, unsafe_allow_html=True)
 
         st.markdown("")
         nueva_foto = st.file_uploader(
-            "📷 Subir o cambiar foto de perfil",
+            "Subir o cambiar foto de perfil",
             type=["png", "jpg", "jpeg"],
             help="Formatos permitidos: PNG, JPG, JPEG"
         )
         col_f1, col_f2 = st.columns(2)
         with col_f1:
-            if st.button("💾 Guardar Foto", use_container_width=True, disabled=nueva_foto is None):
+            if st.button("Guardar Foto", width="stretch", disabled=nueva_foto is None):
                 if nueva_foto is not None:
                     foto_b64 = base64.b64encode(nueva_foto.getvalue()).decode("utf-8")
                     exito, msg = db.actualizar_foto_perfil(usuario_actual["id"], foto_b64)
@@ -1488,7 +1932,7 @@ elif opcion == "Mi Perfil":
                     else:
                         st.error(msg)
         with col_f2:
-            if st.button("🗑️ Quitar Foto", use_container_width=True, disabled=not usuario_actual.get("foto_perfil")):
+            if st.button("Quitar Foto", width="stretch", disabled=not usuario_actual.get("foto_perfil")):
                 exito, msg = db.actualizar_foto_perfil(usuario_actual["id"], None)
                 if exito:
                     st.session_state["usuario_actual"]["foto_perfil"] = None
@@ -1499,9 +1943,9 @@ elif opcion == "Mi Perfil":
 
     with col_der:
         with st.form("form_actualizar_correo"):
-            st.subheader("📧 Actualizar Correo Electrónico")
+            st.subheader("Actualizar Correo Electrónico")
             nuevo_correo = st.text_input("Correo electrónico", value=usuario_actual.get("correo", ""))
-            if st.form_submit_button("Guardar Correo", use_container_width=True):
+            if st.form_submit_button("Guardar Correo", width="stretch"):
                 if nuevo_correo.strip() and "@" in nuevo_correo:
                     exito, msg = db.actualizar_correo_usuario(
                         usuario_actual["id"], mi_est_id, nuevo_correo.strip()
@@ -1517,12 +1961,12 @@ elif opcion == "Mi Perfil":
 
         st.markdown("")
         with st.form("form_cambiar_pass", clear_on_submit=True):
-            st.subheader("🔒 Cambiar Contraseña")
+            st.subheader("Cambiar Contraseña")
             pass_actual = st.text_input("Contraseña actual", type="password")
             pass_nueva = st.text_input("Nueva contraseña (mínimo 6 caracteres)", type="password")
             pass_conf = st.text_input("Confirmar nueva contraseña", type="password")
 
-            if st.form_submit_button("Actualizar Contraseña", use_container_width=True):
+            if st.form_submit_button("Actualizar Contraseña", width="stretch"):
                 if not (pass_actual and pass_nueva and pass_conf):
                     st.warning("Complete todos los campos.")
                 elif len(pass_nueva) < 6:
