@@ -1,6 +1,7 @@
 import os
 import hashlib
 import re
+import secrets
 import psycopg2
 from psycopg2 import Error
 import streamlit as st
@@ -10,24 +11,9 @@ DB_CONFIG = {
     "database": "matriculas_db",
     "user": "postgres",
     "password": "SA",
-    "port": "5432"
+    "port": "5432",
+    "connect_timeout": 10
 }
-
-
-def _obtener_database_url():
-    if "DATABASE_URL" in os.environ and os.environ["DATABASE_URL"]:
-        return os.environ["DATABASE_URL"]
-    try:
-        return st.secrets["DATABASE_URL"]
-    except Exception:
-        return None
-
-
-def obtener_conexion():
-    db_url = _obtener_database_url()
-    if db_url:
-        return psycopg2.connect(db_url)
-    return psycopg2.connect(**DB_CONFIG)
 
 ARANCEL_CURSO_DEFAULT = 46900
 ARANCEL_CARRERA_DEFAULT = 51600
@@ -40,8 +26,37 @@ PERIODOS_DISPONIBLES = [
 ]
 
 
+def _obtener_secreto(clave, default=None):
+    if clave in os.environ and os.environ[clave]:
+        return os.environ[clave]
+    try:
+        if clave in st.secrets:
+            return st.secrets[clave]
+    except Exception:
+        pass
+    return default
+
+
+def obtener_conexion():
+    db_url = _obtener_secreto("DATABASE_URL")
+    if db_url:
+        return psycopg2.connect(db_url, connect_timeout=10)
+    return psycopg2.connect(**DB_CONFIG)
+
+
 def _encriptar_password(password):
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+
+def _generar_codigo_alfanumerico():
+    alfabeto = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    bloque1 = "".join(secrets.choice(alfabeto) for _ in range(4))
+    bloque2 = "".join(secrets.choice(alfabeto) for _ in range(4))
+    return f"ADM-{bloque1}-{bloque2}"
+
+
+def _generar_codigo_numerico_6():
+    return f"{secrets.randbelow(1000000):06d}"
 
 
 def hora_a_minutos(hora_str):
@@ -119,6 +134,29 @@ def inicializar_tablas():
         cursor.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS foto_perfil TEXT;")
 
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS codigos_invitacion_admin (
+                id SERIAL PRIMARY KEY,
+                codigo VARCHAR(30) UNIQUE NOT NULL,
+                creado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+                usado BOOLEAN NOT NULL DEFAULT FALSE,
+                usado_por_usuario VARCHAR(50),
+                fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                fecha_uso TIMESTAMP
+            );
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS codigos_recuperacion (
+                id SERIAL PRIMARY KEY,
+                usuario_id INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
+                codigo VARCHAR(10) NOT NULL,
+                expira_en TIMESTAMP NOT NULL,
+                usado BOOLEAN NOT NULL DEFAULT FALSE,
+                fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS carreras (
                 id SERIAL PRIMARY KEY,
                 codigo VARCHAR(20) UNIQUE NOT NULL,
@@ -155,7 +193,6 @@ def inicializar_tablas():
         cursor.execute("ALTER TABLE cursos ADD COLUMN IF NOT EXISTS modalidad VARCHAR(20) NOT NULL DEFAULT 'Virtual';")
         cursor.execute("ALTER TABLE cursos ADD COLUMN IF NOT EXISTS profesor VARCHAR(100) NOT NULL DEFAULT 'Por asignar';")
 
-        # Actualizar horarios previos en formato 24h a formato 12h vespertino/nocturno
         cursor.execute("SELECT id, hora_inicio, hora_fin FROM cursos")
         for cid, h_ini, h_fin in cursor.fetchall():
             n_ini = formatear_hora_12h(h_ini)
@@ -254,15 +291,244 @@ def inicializar_tablas():
             conn.close()
 
 
+# --- Códigos de Invitación para Administradores ---
+def generar_codigo_invitacion(creado_por_id):
+    conn = None
+    cursor = None
+    try:
+        conn = obtener_conexion()
+        cursor = conn.cursor()
+        codigo = None
+        for _ in range(10):
+            candidato = _generar_codigo_alfanumerico()
+            cursor.execute("SELECT 1 FROM codigos_invitacion_admin WHERE codigo = %s", (candidato,))
+            if not cursor.fetchone():
+                codigo = candidato
+                break
+        if not codigo:
+            return None, "No se pudo generar un código único. Intente nuevamente."
+
+        cursor.execute(
+            "INSERT INTO codigos_invitacion_admin (codigo, creado_por) VALUES (%s, %s)",
+            (codigo, creado_por_id)
+        )
+        conn.commit()
+        return codigo, "Código de invitación generado correctamente."
+    except Error as e:
+        if conn:
+            conn.rollback()
+        return None, f"Error al generar código de invitación: {e}"
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+def obtener_codigos_invitacion():
+    conn = None
+    cursor = None
+    try:
+        conn = obtener_conexion()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT
+                c.id,
+                c.codigo,
+                COALESCE(u.usuario, 'Sistema') AS creado_por,
+                CASE WHEN c.usado THEN 'Usado' ELSE 'Disponible' END AS estado,
+                COALESCE(c.usado_por_usuario, '-') AS usado_por,
+                TO_CHAR(c.fecha_creacion, 'YYYY-MM-DD HH24:MI') AS fecha_creacion,
+                COALESCE(TO_CHAR(c.fecha_uso, 'YYYY-MM-DD HH24:MI'), '-') AS fecha_uso
+            FROM codigos_invitacion_admin c
+            LEFT JOIN usuarios u ON c.creado_por = u.id
+            ORDER BY c.fecha_creacion DESC
+        """)
+        return cursor.fetchall(), None
+    except Error as e:
+        return [], f"Error al consultar códigos de invitación: {e}"
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+def revocar_codigo_invitacion(codigo_id):
+    conn = None
+    cursor = None
+    try:
+        conn = obtener_conexion()
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM codigos_invitacion_admin WHERE id = %s AND usado = FALSE",
+            (codigo_id,)
+        )
+        if cursor.rowcount == 0:
+            return False, "No se puede revocar un código que ya fue utilizado o no existe."
+        conn.commit()
+        return True, "Código revocado exitosamente."
+    except Error as e:
+        if conn:
+            conn.rollback()
+        return False, f"Error al revocar código: {e}"
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+# --- Recuperación de Contraseña ---
+def generar_codigo_recuperacion(identificador):
+    conn = None
+    cursor = None
+    try:
+        conn = obtener_conexion()
+        cursor = conn.cursor()
+        ident_limpio = identificador.strip()
+        cursor.execute(
+            """
+            SELECT u.id, u.usuario, u.nombre_completo,
+                   COALESCE(e.correo, u.correo, '') AS correo
+            FROM usuarios u
+            LEFT JOIN estudiantes e ON u.estudiante_id = e.id
+            WHERE LOWER(u.usuario) = LOWER(%s)
+               OR LOWER(COALESCE(e.correo, u.correo, '')) = LOWER(%s)
+            LIMIT 1
+            """,
+            (ident_limpio, ident_limpio)
+        )
+        fila = cursor.fetchone()
+        if not fila:
+            return False, None, "No se encontró ninguna cuenta asociada a ese usuario o correo."
+
+        user_id, usuario, nombre, correo = fila
+        if not correo or "@" not in correo:
+            return False, None, "Esta cuenta no tiene un correo electrónico válido registrado."
+
+        cursor.execute(
+            "UPDATE codigos_recuperacion SET usado = TRUE WHERE usuario_id = %s AND usado = FALSE",
+            (user_id,)
+        )
+
+        codigo = _generar_codigo_numerico_6()
+        cursor.execute(
+            """
+            INSERT INTO codigos_recuperacion (usuario_id, codigo, expira_en)
+            VALUES (%s, %s, CURRENT_TIMESTAMP + INTERVAL '15 minutes')
+            """,
+            (user_id, codigo)
+        )
+        conn.commit()
+        datos = {
+            "usuario_id": user_id,
+            "usuario": usuario,
+            "nombre": nombre,
+            "correo": correo,
+            "codigo": codigo
+        }
+        return True, datos, "Código de verificación generado."
+    except Error as e:
+        if conn:
+            conn.rollback()
+        return False, None, f"Error al generar código de recuperación: {e}"
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+def restablecer_password_con_codigo(identificador, codigo, nueva_password):
+    conn = None
+    cursor = None
+    try:
+        conn = obtener_conexion()
+        cursor = conn.cursor()
+        ident_limpio = identificador.strip()
+        codigo_limpio = codigo.strip()
+
+        cursor.execute(
+            """
+            SELECT u.id
+            FROM usuarios u
+            LEFT JOIN estudiantes e ON u.estudiante_id = e.id
+            WHERE LOWER(u.usuario) = LOWER(%s)
+               OR LOWER(COALESCE(e.correo, u.correo, '')) = LOWER(%s)
+            LIMIT 1
+            """,
+            (ident_limpio, ident_limpio)
+        )
+        fila_u = cursor.fetchone()
+        if not fila_u:
+            return False, "No se encontró ninguna cuenta con ese usuario o correo."
+
+        user_id = fila_u[0]
+        cursor.execute(
+            """
+            SELECT id, (expira_en >= CURRENT_TIMESTAMP) AS vigente
+            FROM codigos_recuperacion
+            WHERE usuario_id = %s AND codigo = %s AND usado = FALSE
+            ORDER BY fecha_creacion DESC
+            LIMIT 1
+            """,
+            (user_id, codigo_limpio)
+        )
+        fila_c = cursor.fetchone()
+        if not fila_c:
+            return False, "El código ingresado es incorrecto o ya fue utilizado."
+
+        rec_id, vigente = fila_c
+        if not vigente:
+            cursor.execute("UPDATE codigos_recuperacion SET usado = TRUE WHERE id = %s", (rec_id,))
+            conn.commit()
+            return False, "El código ha expirado (validez de 15 minutos). Solicite uno nuevo."
+
+        nuevo_hash = _encriptar_password(nueva_password)
+        cursor.execute("UPDATE usuarios SET password_hash = %s WHERE id = %s", (nuevo_hash, user_id))
+        cursor.execute("UPDATE codigos_recuperacion SET usado = TRUE WHERE id = %s", (rec_id,))
+        conn.commit()
+        return True, "Contraseña restablecida exitosamente. Ya puede iniciar sesión."
+    except Error as e:
+        if conn:
+            conn.rollback()
+        return False, f"Error al restablecer la contraseña: {e}"
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
 # --- Usuarios, Roles y Perfil ---
 def registrar_usuario(usuario, nombre_completo, password, rol="Administrador",
-                      identificacion=None, apellidos=None, correo=None):
+                      identificacion=None, apellidos=None, correo=None, codigo_invitacion=None):
     conn = None
     cursor = None
     try:
         conn = obtener_conexion()
         cursor = conn.cursor()
         estudiante_id = None
+        codigo_inv_id = None
+
+        if rol == "Administrador":
+            cod_ingresado = (codigo_invitacion or "").strip()
+            if not cod_ingresado:
+                return False, "Se requiere un código de invitación válido para registrar una cuenta de Administrador."
+
+            codigo_maestro = _obtener_secreto("ADMIN_MASTER_CODE")
+            es_codigo_maestro = bool(codigo_maestro and secrets.compare_digest(cod_ingresado, str(codigo_maestro)))
+
+            if not es_codigo_maestro:
+                cursor.execute(
+                    "SELECT id FROM codigos_invitacion_admin WHERE codigo = %s AND usado = FALSE",
+                    (cod_ingresado.upper(),)
+                )
+                fila_inv = cursor.fetchone()
+                if not fila_inv:
+                    return False, "El código de invitación es inválido o ya fue utilizado."
+                codigo_inv_id = fila_inv[0]
 
         if rol == "Estudiante":
             cursor.execute("SELECT id FROM estudiantes WHERE identificacion = %s", (identificacion,))
@@ -287,6 +553,17 @@ def registrar_usuario(usuario, nombre_completo, password, rol="Administrador",
             """,
             (usuario, nombre_mostrar, password_hash, rol, estudiante_id, correo)
         )
+
+        if codigo_inv_id is not None:
+            cursor.execute(
+                """
+                UPDATE codigos_invitacion_admin
+                SET usado = TRUE, usado_por_usuario = %s, fecha_uso = CURRENT_TIMESTAMP
+                WHERE id = %s
+                """,
+                (usuario, codigo_inv_id)
+            )
+
         conn.commit()
         return True, f"Cuenta de {rol} registrada exitosamente. Ahora puede iniciar sesión."
     except Error as e:
@@ -363,7 +640,7 @@ def actualizar_foto_perfil(usuario_id, foto_base64):
         cursor = conn.cursor()
         cursor.execute("UPDATE usuarios SET foto_perfil = %s WHERE id = %s", (foto_base64, usuario_id))
         conn.commit()
-        return True, "Foto de perfil actualizada." if foto_base64 else "Foto eliminada. Se restauró el ícono por defecto."
+        return True, "Foto de perfil actualizada." if foto_base64 else "Foto eliminada. Se restauró la imagen por defecto."
     except Error as e:
         if conn:
             conn.rollback()
@@ -775,7 +1052,7 @@ def registrar_matricula(estudiante_id, curso_id, periodo="I Cuatrimestre 2027"):
             ex_fin_min = hora_a_minutos(fin_ex)
             if nuevo_ini_min < ex_fin_min and ex_ini_min < nuevo_fin_min:
                 return False, (
-                    f"⚠️ Choque de horario detectado en {periodo}: "
+                    f"Choque de horario detectado en {periodo}: "
                     f"'{nom_nuevo}' ({dia_nuevo} {ini_nuevo} - {fin_nuevo}) choca con "
                     f"'{cod_ex} - {nom_ex}' ({dia_ex} {ini_ex} - {fin_ex})."
                 )
@@ -790,6 +1067,40 @@ def registrar_matricula(estudiante_id, curso_id, periodo="I Cuatrimestre 2027"):
         if conn:
             conn.rollback()
         return False, f"Error al realizar matrícula (puede que ya esté matriculado en este curso): {e}"
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+def obtener_datos_confirmacion_matricula(estudiante_id, curso_id):
+    conn = None
+    cursor = None
+    try:
+        conn = obtener_conexion()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT
+                e.correo,
+                e.nombre || ' ' || e.apellidos AS nombre_estudiante,
+                c.codigo,
+                c.nombre,
+                c.dia,
+                c.hora_inicio,
+                c.hora_fin,
+                c.modalidad,
+                c.profesor,
+                c.creditos
+            FROM estudiantes e, cursos c
+            WHERE e.id = %s AND c.id = %s
+            """,
+            (estudiante_id, curso_id)
+        )
+        return cursor.fetchone(), None
+    except Error as e:
+        return None, f"Error al consultar detalles de matrícula: {e}"
     finally:
         if cursor:
             cursor.close()
@@ -910,7 +1221,7 @@ def actualizar_nota_matricula(matricula_id, nota):
             WHERE id = %s
         """, (nota, estado_acad, matricula_id))
         conn.commit()
-        return True, f"Calificación registrada ({nota:.1f} — {estado_acad})."
+        return True, f"Calificación registrada ({nota:.1f} - {estado_acad})."
     except Error as e:
         if conn:
             conn.rollback()
