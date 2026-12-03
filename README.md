@@ -9,7 +9,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon_Serverless-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
 ![Status](https://img.shields.io/badge/Estado-En_Producción-10B981?style=for-the-badge)
 
-### [Ver Aplicación en Vivo](https://tu-app.streamlit.app)
+### [Ver página web en vivo](https://proyecto-sistema-matriculas.streamlit.app/)
 
 *Proyecto Final — Módulo Fundamentos de Python | Universidad CENFOTEC*
 
