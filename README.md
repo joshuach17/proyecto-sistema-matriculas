@@ -11,7 +11,7 @@
 
 ### [Ver página web en vivo](https://proyecto-sistema-matriculas.streamlit.app/)
 
-*Proyecto Final — Módulo Fundamentos de Python | Universidad CENFOTEC*
+*Proyecto Final | Módulo Fundamentos de Python | Universidad CENFOTEC*
 
 </div>
 
