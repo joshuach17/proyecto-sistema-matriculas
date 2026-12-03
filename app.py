@@ -423,7 +423,7 @@ if st.session_state["usuario_actual"] is None:
                 if rol_reg == "Estudiante":
                     col_r1, col_r2 = st.columns(2)
                     with col_r1:
-                        reg_ident = st.text_input("Identificación (Cédula / ID)
+                        reg_ident = st.text_input("Identificación (Cédula / ID")
                         reg_nombre = st.text_input("Nombre")
                     with col_r2:
                         reg_apellidos = st.text_input("Apellidos")
