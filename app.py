@@ -388,7 +388,7 @@ if st.session_state["usuario_actual"] is None:
         with tab_login:
             with st.form("form_login"):
                 st.subheader("Ingrese sus credenciales")
-                user_login = st.text_input("Usuario", placeholder="ej. jchacon")
+                user_login = st.text_input("Usuario")
                 pass_login = st.text_input("Contraseña", type="password")
                 btn_login = st.form_submit_button("Acceder", width="stretch")
 
@@ -423,22 +423,21 @@ if st.session_state["usuario_actual"] is None:
                 if rol_reg == "Estudiante":
                     col_r1, col_r2 = st.columns(2)
                     with col_r1:
-                        reg_ident = st.text_input("Identificación (Cédula / ID)", placeholder="ej. 2-0845-0123")
-                        reg_nombre = st.text_input("Nombre", placeholder="ej. María")
+                        reg_ident = st.text_input("Identificación (Cédula / ID)
+                        reg_nombre = st.text_input("Nombre")
                     with col_r2:
-                        reg_apellidos = st.text_input("Apellidos", placeholder="ej. Pérez Rojas")
-                        reg_correo = st.text_input("Correo Electrónico", placeholder="ej. maria@correo.com")
+                        reg_apellidos = st.text_input("Apellidos")
+                        reg_correo = st.text_input("Correo Electrónico")
                 else:
                     reg_ident, reg_apellidos = None, None
-                    reg_nombre = st.text_input("Nombre completo", placeholder="ej. Joshua Chacón")
-                    reg_correo = st.text_input("Correo Electrónico", placeholder="ej. admin@ucenfotec.ac.cr")
+                    reg_nombre = st.text_input("Nombre completo")
+                    reg_correo = st.text_input("Correo Electrónico")
                     reg_codigo_inv = st.text_input(
                         "Código de invitación de Administrador",
-                        placeholder="ej. ADM-7K4M-9P2X",
                         help="Solicite un código de un solo uso a un administrador activo."
                     )
 
-                reg_usuario = st.text_input("Nombre de usuario", placeholder="ej. mperez (sin espacios)")
+                reg_usuario = st.text_input("Nombre de usuario")
                 reg_pass = st.text_input("Contraseña (mínimo 6 caracteres)", type="password")
                 reg_pass2 = st.text_input("Confirmar contraseña", type="password")
                 btn_reg = st.form_submit_button("Crear Cuenta", width="stretch")
@@ -498,7 +497,6 @@ if st.session_state["usuario_actual"] is None:
             with st.form("form_solicitar_codigo"):
                 ident_rec = st.text_input(
                     "Usuario o correo electrónico registrado",
-                    placeholder="ej. mperez o maria@correo.com"
                 )
                 btn_enviar_cod = st.form_submit_button("Enviar código al correo", width="stretch")
 
@@ -532,7 +530,6 @@ if st.session_state["usuario_actual"] is None:
                 ident_conf = st.text_input(
                     "Usuario o correo electrónico",
                     value=st.session_state.get("rec_ident_sugerido", ""),
-                    placeholder="ej. mperez o maria@correo.com"
                 )
                 codigo_ing = st.text_input("Código de 6 dígitos recibido por correo", max_chars=6)
                 nueva_p1 = st.text_input("Nueva contraseña (mínimo 6 caracteres)", type="password")
@@ -816,7 +813,6 @@ elif opcion == "Mis cursos" and not es_admin:
         with col_f2:
             busqueda_curso = st.text_input(
                 "Buscar",
-                placeholder="Buscar por código, curso o docente"
             )
         with col_f3:
             orden = st.selectbox(
@@ -1754,7 +1750,7 @@ elif opcion == "Pagos":
                             metodos.insert(0, "Exonerado (Beca 100%)")
                         metodo = st.selectbox("Método de Pago", metodos)
                     with col_f2:
-                        referencia = st.text_input("Número de Referencia / Comprobante", placeholder="ej. SINPE-88412 o BECA-A")
+                        referencia = st.text_input("Número de Referencia / Comprobante",
 
                     if st.form_submit_button("Registrar Pago", width="stretch"):
                         exito, msg = db.registrar_pago(
