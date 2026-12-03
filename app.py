@@ -1750,7 +1750,7 @@ elif opcion == "Pagos":
                             metodos.insert(0, "Exonerado (Beca 100%)")
                         metodo = st.selectbox("Método de Pago", metodos)
                     with col_f2:
-                        referencia = st.text_input("Número de Referencia / Comprobante",
+                        referencia = st.text_input("Número de Referencia / Comprobante"),
 
                     if st.form_submit_button("Registrar Pago", width="stretch"):
                         exito, msg = db.registrar_pago(
