@@ -40,10 +40,6 @@ PERIODOS_DISPONIBLES = [
 ]
 
 
-def obtener_conexion():
-    return psycopg2.connect(**DB_CONFIG)
-
-
 def _encriptar_password(password):
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
