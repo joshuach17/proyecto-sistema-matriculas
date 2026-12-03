@@ -19,7 +19,7 @@
 
 Este proyecto nació como la entrega final del módulo **Fundamentos de Python** en la **Universidad CENFOTEC**, cuyo objetivo académico consistía en desarrollar un sistema web funcional para la gestión de matrículas universitarias.
 
-Con el propósito de convertir un ejercicio académico en una solución realista y lista para producción, decidí **llevar el alcance mucho más allá de los requerimientos iniciales**. En lugar de limitarme a un registro básico en consola o a un CRUD local, diseñé y desplegué una **aplicación web full-stack en la nube** con arquitectura modular, base de datos relacional serverless, seguridad criptográfica para control de accesos, automatización de correos corporativos en HTML, emisión de comprobantes oficiales en PDF y una experiencia visual inspirada en portales universitarios modernos.
+Con el propósito de convertir un ejercicio académico en una solución realista y lista para producción, decidí **llevar el alcance mucho más allá de los requerimientos iniciales del proyecto**. En lugar de limitarme a un registro básico en consola o a un CRUD local, diseñé y desplegué una **aplicación web full-stack en la nube** con arquitectura modular, base de datos relacional serverless, seguridad criptográfica para control de accesos, automatización de correos corporativos en HTML, emisión de comprobantes oficiales en PDF y una experiencia visual inspirada en portales universitarios modernos de Costa Rica.
 
 ---
 
